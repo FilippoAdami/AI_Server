@@ -1,0 +1,4 @@
+models/
+embeddings_cache/
+.env
+*.log

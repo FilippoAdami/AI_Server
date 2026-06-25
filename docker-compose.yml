@@ -1,0 +1,51 @@
+version: '3.8'
+
+services:
+  llm-server:
+    image: ghcr.io/ggerganov/llama.cpp:server-rocm
+    container_name: llm-server
+    ports:
+      - "${LLM_PORT:-8082}:8080"
+    environment:
+      # AMD GCN GFX override for RX 9060 XT (RDNA 4)
+      - HSA_OVERRIDE_GFX_VERSION=${HSA_OVERRIDE_GFX_VERSION:-11.0.0}
+      - ROCR_VISIBLE_DEVICES=${ROCR_VISIBLE_DEVICES:-0}
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    volumes:
+      # Mount a local directory containing your GGUF models
+      - ./models:/models
+    # Command runs with environment variables. To toggle multimodal support,
+    # simply pass the --mmproj flag inside EXTRA_ARGS (e.g. EXTRA_ARGS="--mmproj /models/mmproj.gguf").
+    command: >
+      -m /models/${LLM_MODEL_FILE:-llama-3-8b-instruct.Q4_K_M.gguf}
+      -c ${LLM_CONTEXT_SIZE:-8192}
+      --host 0.0.0.0
+      --port 8080
+      --ngl ${LLM_NGL:-99}
+      ${EXTRA_ARGS:-}
+    ipc: host
+    restart: unless-stopped
+    networks:
+      - monday-network
+
+  embeddings-server:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-latest
+    container_name: embeddings-server
+    ports:
+      - "${EMBEDDING_PORT:-8083}:80"
+    environment:
+      - PORT=80
+    volumes:
+      - ./embeddings_cache:/data
+    # Run dynamic embedding model (e.g. Qwen/Qwen3-Embedding-0.6B) with CPU optimizations
+    command: --model-id ${EMBEDDING_MODEL_ID:-Qwen/Qwen3-Embedding-0.6B} --port 80
+    restart: unless-stopped
+    networks:
+      - monday-network
+
+networks:
+  monday-network:
+    name: monday-network
+    driver: bridge
